@@ -1,0 +1,12 @@
+[package]
+name = "reflex_arena"
+version = "1.0.0"
+authors = ["Shailaj Dahal"]
+edition = "2021"
+default-run = "reflex_arena"
+
+[dependencies]
+ggez = "0.9"
+rand = "0.8"
+# "bundled" compiles SQLite itself, so you don't need it installed (needs a C compiler).
+rusqlite = { version = "0.31", features = ["bundled"] }

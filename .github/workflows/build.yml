@@ -1,0 +1,72 @@
+name: Build (Linux and Windows)
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            artifact: linux-x64
+            package: reflex-arena-linux-x64.tar.gz
+          - runner: windows-latest
+            artifact: windows-x64
+            package: reflex-arena-windows-x64.zip
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev libudev-dev pkg-config \
+            libx11-dev libxi-dev libgl1-mesa-dev libxcursor-dev \
+            libxrandr-dev libxinerama-dev libxkbcommon-dev \
+            libwayland-dev libxkbcommon-x11-dev
+      - name: Build release executables
+        run: cargo build --release --locked --bins
+      - name: Package Linux executables
+        if: runner.os == 'Linux'
+        run: tar -czf reflex-arena-linux-x64.tar.gz -C target/release reflex_arena sentence_manager -C ../.. README.md
+      - name: Package Windows executables
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $files = @(
+            "target/release/reflex_arena.exe"
+            "target/release/sentence_manager.exe"
+            "README.md"
+          )
+          Compress-Archive -Path $files -DestinationPath "reflex-arena-windows-x64.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reflex-arena-${{ matrix.artifact }}
+          path: ${{ matrix.package }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: reflex-arena-*
+          path: dist
+          merge-multiple: true
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes
