@@ -21,6 +21,10 @@ const BOARD_W: f32 = 300.0;
 const BOARD_Y: f32 = 12.0;
 const BOARD_H: f32 = 430.0;
 const ROW_H: f32 = 30.0;
+const THEME_BUTTON_X: f32 = 24.0;
+const THEME_BUTTON_Y: f32 = 16.0;
+const THEME_BUTTON_W: f32 = 160.0;
+const THEME_BUTTON_H: f32 = 42.0;
 /// ggez's default font is monospaced; one glyph is ~0.6 of the font size wide.
 /// All text is placed on this grid so layout never depends on measuring text.
 const GLYPH_W: f32 = 0.6;
@@ -79,6 +83,52 @@ fn text_width(s: &str, size: f32) -> f32 {
 thread_local! {
     /// Window pixels per layout unit, set every frame in `draw`.
     static UI_SCALE: Cell<f32> = Cell::new(1.0);
+    static UI_LIGHT_THEME: Cell<bool> = Cell::new(false);
+}
+
+fn themed_text_color(color: Color) -> Color {
+    UI_LIGHT_THEME.with(|light| {
+        let min = color.r.min(color.g).min(color.b);
+        let max = color.r.max(color.g).max(color.b);
+        if light.get() && max - min < 0.22 && (max > 0.7 || max < 0.55) {
+            Color::new(0.12, 0.15, 0.22, color.a)
+        } else if light.get() && relative_luminance(color) > 0.16 {
+            let mut darker = color;
+            for _ in 0..32 {
+                darker.r *= 0.9;
+                darker.g *= 0.9;
+                darker.b *= 0.9;
+                if relative_luminance(darker) <= 0.16 {
+                    break;
+                }
+            }
+            darker
+        } else {
+            color
+        }
+    })
+}
+
+fn relative_luminance(color: Color) -> f32 {
+    fn linear(channel: f32) -> f32 {
+        if channel <= 0.04045 {
+            channel / 12.92
+        } else {
+            ((channel + 0.055) / 1.055).powf(2.4)
+        }
+    }
+
+    0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+}
+
+fn themed_rect_color(color: Color) -> Color {
+    UI_LIGHT_THEME.with(|light| {
+        if light.get() && color.r < 0.2 && color.g < 0.22 && color.b < 0.35 {
+            Color::new(0.90, 0.92, 0.96, color.a)
+        } else {
+            color
+        }
+    })
 }
 
 /// Text is rasterised at its real on-screen pixel size (size * scale) and then drawn
@@ -95,7 +145,7 @@ fn text(cv: &mut Canvas, s: &str, x: f32, y: f32, size: f32, color: Color) {
         DrawParam::default()
             .dest(Vec2::new(x, y))
             .scale(Vec2::splat(1.0 / k))
-            .color(color),
+            .color(themed_text_color(color)),
     );
 }
 fn text_c(cv: &mut Canvas, s: &str, cx: f32, y: f32, size: f32, color: Color) {
@@ -105,7 +155,7 @@ fn text_r(cv: &mut Canvas, s: &str, right: f32, y: f32, size: f32, color: Color)
     text(cv, s, right - text_width(s, size), y, size, color);
 }
 fn rect(cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, color: Color) {
-    cv.draw(&Quad, DrawParam::new().dest_rect(Rect::new(x, y, w, h)).color(color));
+    cv.draw(&Quad, DrawParam::new().dest_rect(Rect::new(x, y, w, h)).color(themed_rect_color(color)));
 }
 fn outline(cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, t: f32, color: Color) {
     rect(cv, x, y, w, t, color);
@@ -206,6 +256,7 @@ struct MainState {
     scene_time: f32,
     total_time: f32,
     name: String,
+    light_theme: bool,
 
     // reaction test
     reaction_times: Vec<f64>,
@@ -251,6 +302,7 @@ impl MainState {
             scene_time: 0.0,
             total_time: 0.0,
             name: String::new(),
+            light_theme: false,
             reaction_times: Vec::new(),
             go_delay: 3.0,
             go_instant: None,
@@ -541,6 +593,7 @@ impl MainState {
         match self.scene {
             Scene::ReactionWaiting => rgb(30, 170, 80),
             Scene::ReactionGo => rgb(225, 40, 50),
+            _ if self.light_theme => rgb(246, 247, 251),
             _ => rgb(16, 18, 30),
         }
     }
@@ -915,6 +968,13 @@ impl MainState {
         }
     }
 
+    fn draw_theme_toggle(&self, cv: &mut Canvas) {
+        let label = if self.light_theme { "DARK MODE" } else { "LIGHT MODE" };
+        rect(cv, THEME_BUTTON_X, THEME_BUTTON_Y, THEME_BUTTON_W, THEME_BUTTON_H, Color::new(0.04, 0.05, 0.10, 0.9));
+        outline(cv, THEME_BUTTON_X, THEME_BUTTON_Y, THEME_BUTTON_W, THEME_BUTTON_H, 2.0, gold());
+        text_c(cv, label, THEME_BUTTON_X + THEME_BUTTON_W / 2.0, THEME_BUTTON_Y + 12.0, 16.0, gold());
+    }
+
     fn draw_particles(&self, cv: &mut Canvas) {
         for p in &self.particles {
             let a = (p.life / p.max_life).clamp(0.0, 1.0);
@@ -972,6 +1032,7 @@ impl EventHandler for MainState {
         }
         let scale = (w / DESIGN_W).min(h / DESIGN_H);
         UI_SCALE.with(|v| v.set(scale));
+        UI_LIGHT_THEME.with(|v| v.set(self.light_theme));
         self.lw = w / scale;
         self.lh = h / scale;
         let mut cv = Canvas::from_frame(ctx, self.background());
@@ -1010,6 +1071,7 @@ impl EventHandler for MainState {
         self.draw_fade(&mut cv);
         self.draw_leaderboard(&mut cv);
         self.draw_particles(&mut cv);
+        self.draw_theme_toggle(&mut cv);
         cv.finish(ctx)
     }
 
@@ -1055,7 +1117,20 @@ impl EventHandler for MainState {
         Ok(())
     }
 
-    fn mouse_button_down_event(&mut self, _ctx: &mut Context, _button: MouseButton, _x: f32, _y: f32) -> GameResult {
+    fn mouse_button_down_event(&mut self, ctx: &mut Context, button: MouseButton, x: f32, y: f32) -> GameResult {
+        if button == MouseButton::Left {
+            let (w, h) = ctx.gfx.drawable_size();
+            if w > 0.0 && h > 0.0 {
+                let scale = (w / DESIGN_W).min(h / DESIGN_H);
+                let (x, y) = (x / scale, y / scale);
+                if (THEME_BUTTON_X..=THEME_BUTTON_X + THEME_BUTTON_W).contains(&x)
+                    && (THEME_BUTTON_Y..=THEME_BUTTON_Y + THEME_BUTTON_H).contains(&y)
+                {
+                    self.light_theme = !self.light_theme;
+                    return Ok(());
+                }
+            }
+        }
         self.press_any();
         Ok(())
     }
@@ -1089,4 +1164,20 @@ fn main() -> GameResult {
         .build()?;
     let state = MainState::new()?;
     event::run(ctx, event_loop, state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn light_theme_darkens_bright_text_colors() {
+        UI_LIGHT_THEME.with(|light| light.set(true));
+
+        for color in [gold(), accent(), rating(150.0).1] {
+            assert!(relative_luminance(themed_text_color(color)) <= 0.16);
+        }
+
+        UI_LIGHT_THEME.with(|light| light.set(false));
+    }
 }

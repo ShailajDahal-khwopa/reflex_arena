@@ -46,6 +46,7 @@ them from (set `REFLEX_ARENA_DB=/path/to/file.db` to change it). It holds two ta
    **Enter** returns to the name screen. **Esc** quits at any time.
 
 The top-10 leaderboard is always drawn in the top-right corner.
+Click the theme button in the top-left corner to switch between light and dark themes.
 
 ## Scoring (src/scoring.rs)
 
